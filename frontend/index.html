@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Department RFID Attendance Console | ECE Portal</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="ambient-backdrop" aria-hidden="true">
+    <div class="sunlight-wash"></div>
+    <div class="porcelain-sheen"></div>
+  </div>
+
+  <!-- Toast Notification Stack (Swipe right or up to dismiss) -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <div class="app-shell">
+    <!-- HOD / Admin Master Control Header -->
+    <header class="glass-panel master-header">
+      <div class="header-top-row">
+        <div class="brand-block">
+          <div class="crest-badge" title="MFRC522 Hardware Ready">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="5" width="18" height="14" rx="2.5"></rect>
+              <path d="M7 10h4"></path>
+              <path d="M7 14h2"></path>
+              <path d="M15.5 9.5a3.5 3.5 0 0 1 0 5"></path>
+              <path d="M18 8a6 6 0 0 1 0 8"></path>
+            </svg>
+          </div>
+          <div>
+            <div class="eyebrow-row">
+              <span class="hod-pill">Managed by HOD (Head of Department)</span>
+              <span class="hardware-pill" id="server-status-pill">
+                <span class="status-dot"></span>
+                <span>Hardware API Online</span>
+              </span>
+            </div>
+            <h1>Department RFID Attendance Console</h1>
+            <p class="subtitle">Electronics &amp; Communication Engineering • Gate Check-In, Faculty Reporting &amp; Cut-Off Policy</p>
+          </div>
+        </div>
+
+        <div class="clock-and-tools">
+          <div class="live-clock-card">
+            <span class="clock-label" id="current-date-label">Loading date...</span>
+            <strong class="clock-value" id="live-clock-value">--:--:--</strong>
+          </div>
+          <button type="button" class="gloss-btn btn-secondary" id="open-hardware-modal-btn">
+            <span>ESP32 / MFRC522 API</span>
+          </button>
+          <button type="button" class="gloss-btn btn-subtle-danger" id="reset-demo-btn" title="Reset today's attendance logs to PENDING">
+            <span>Reset Daily Demo</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Dynamic Cut-Off Time Pickers -->
+      <div class="cutoff-control-bar">
+        <form id="cutoff-form" class="cutoff-form">
+          <div class="cutoff-field-group">
+            <label for="student-cutoff-input">Student Cut-Off Time</label>
+            <div class="input-with-presets">
+              <input type="time" id="student-cutoff-input" name="student_cutoff_time" value="09:00" required />
+              <button type="button" class="preset-chip" data-student-preset="09:00">09:00 AM Class</button>
+              <button type="button" class="preset-chip" data-student-preset="13:30">01:30 PM Exam</button>
+            </div>
+          </div>
+
+          <div class="cutoff-field-group">
+            <label for="staff-cutoff-input">Staff Cut-Off Time</label>
+            <div class="input-with-presets">
+              <input type="time" id="staff-cutoff-input" name="staff_cutoff_time" value="09:30" required />
+              <button type="button" class="preset-chip" data-staff-preset="09:30">09:30 AM Default</button>
+              <button type="button" class="preset-chip" data-staff-preset="13:45">01:45 PM Afternoon</button>
+            </div>
+          </div>
+
+          <div class="cutoff-actions">
+            <button type="submit" class="gloss-btn btn-primary" id="save-cutoff-btn">
+              <span>Save HOD Cut-Offs</span>
+            </button>
+            <span class="policy-updated-meta" id="policy-updated-meta">Updated by HOD</span>
+          </div>
+        </form>
+      </div>
+    </header>
+
+    <!-- KPI Summary Cards -->
+    <section class="kpi-grid" aria-label="Attendance Summary">
+      <article class="glass-panel kpi-card">
+        <span class="kpi-label">Total Students</span>
+        <strong class="kpi-value" id="kpi-total-students">30</strong>
+        <span class="kpi-sub">Registered RFID tags</span>
+      </article>
+
+      <article class="glass-panel kpi-card kpi-emerald">
+        <span class="kpi-label">Present Students</span>
+        <strong class="kpi-value" id="kpi-present-students">0</strong>
+        <div class="kpi-progress-track">
+          <div class="kpi-progress-fill" id="kpi-present-bar" style="width: 0%"></div>
+        </div>
+        <span class="kpi-sub" id="kpi-present-pct">0% checked in</span>
+      </article>
+
+      <article class="glass-panel kpi-card kpi-crimson">
+        <span class="kpi-label">Absent Students</span>
+        <strong class="kpi-value" id="kpi-absent-students">0</strong>
+        <span class="kpi-sub" id="kpi-pending-students">30 awaiting scan</span>
+      </article>
+
+      <article class="glass-panel kpi-card kpi-amber">
+        <span class="kpi-label">Parent Alerts Sent</span>
+        <strong class="kpi-value" id="kpi-parent-alerts">0</strong>
+        <span class="kpi-sub">SMS dispatch log</span>
+      </article>
+
+      <article class="glass-panel kpi-card kpi-cobalt">
+        <span class="kpi-label">Staff Present / Pending</span>
+        <strong class="kpi-value" id="kpi-staff-summary">0 / 5</strong>
+        <span class="kpi-sub" id="kpi-staff-reminders">0 reminders issued</span>
+      </article>
+    </section>
+
+    <!-- Gesture Guide Bar -->
+    <div class="gesture-hint-bar" aria-label="Gesture Controls">
+      <span class="gesture-badge">Gesture UI</span>
+      <span>Drag any virtual ID card onto the Reader Pad to check in</span>
+      <span class="sep">•</span>
+      <span>Swipe a table row <strong>right</strong> to scan</span>
+      <span class="sep">•</span>
+      <span>Swipe a table row <strong>left</strong> to inline edit</span>
+      <span class="sep">•</span>
+      <span>Swipe toasts to dismiss</span>
+    </div>
+
+    <!-- Main Workspace Grid -->
+    <main class="workspace-grid">
+      <!-- Left/Primary Column: Student & Staff Tables -->
+      <section class="tables-column">
+        <!-- Segmented Gesture Switcher + Search -->
+        <div class="glass-panel toolbar-card">
+          <div class="segmented-tabs" role="tablist" aria-label="Roster Tables">
+            <div class="segmented-thumb" id="segmented-thumb"></div>
+            <button type="button" class="seg-tab active" role="tab" aria-selected="true" data-tab="students">
+              Student Attendance <span class="tab-count" id="tab-student-count">30</span>
+            </button>
+            <button type="button" class="seg-tab" role="tab" aria-selected="false" data-tab="staff">
+              Teaching Staff <span class="tab-count" id="tab-staff-count">5</span>
+            </button>
+          </div>
+
+          <div class="toolbar-filters">
+            <input
+              type="search"
+              id="table-search-input"
+              class="gloss-input search-input"
+              placeholder="Search name, RFID tag, or phone..."
+              aria-label="Search attendance table"
+            />
+            <select id="status-filter-select" class="gloss-input filter-select" aria-label="Filter by status">
+              <option value="ALL">All Statuses</option>
+              <option value="PRESENT">Present</option>
+              <option value="PENDING">Pending</option>
+              <option value="ABSENT">Absent</option>
+            </select>
+            <button type="button" class="gloss-btn btn-secondary" id="add-record-btn">+ Add Record</button>
+          </div>
+        </div>
+
+        <!-- Student Attendance Table Panel -->
+        <div class="glass-panel table-panel" id="students-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Student Attendance Register</h2>
+              <p class="panel-caption">Click Edit or swipe left on any row to update RFID Tag, Student Name, or Parent Phone Number.</p>
+            </div>
+            <span class="cutoff-tag-pill">Student Cut-Off: <strong id="badge-student-cutoff">09:00 AM</strong></span>
+          </div>
+
+          <div class="table-scroll">
+            <table class="attendance-table" id="students-table">
+              <thead>
+                <tr>
+                  <th>S.No</th>
+                  <th>RFID Tag Number</th>
+                  <th>Student Name</th>
+                  <th>Parent Phone Number</th>
+                  <th>Check-in Time</th>
+                  <th>Attendance Status</th>
+                  <th>Parent SMS Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="students-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Staff Attendance Table Panel -->
+        <div class="glass-panel table-panel hidden" id="staff-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Teaching Staff Attendance Register</h2>
+              <p class="panel-caption">Faculty reporting status and automated class reminder tracking.</p>
+            </div>
+            <span class="cutoff-tag-pill">Staff Cut-Off: <strong id="badge-staff-cutoff">09:30 AM</strong></span>
+          </div>
+
+          <div class="table-scroll">
+            <table class="attendance-table" id="staff-table">
+              <thead>
+                <tr>
+                  <th>S.No</th>
+                  <th>Staff RFID / ID</th>
+                  <th>Staff Name</th>
+                  <th>Assigned Class / Subject</th>
+                  <th>Staff Phone Number</th>
+                  <th>Check-in Time</th>
+                  <th>Status</th>
+                  <th>Reminder Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="staff-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Live Review Simulation & Alert Log Panel -->
+      <aside class="sidebar-column">
+        <!-- Simulate RFID Scan + Gesture Reader Pad -->
+        <section class="glass-panel simulator-panel">
+          <div class="panel-header compact">
+            <div>
+              <h2>Live Review Simulation</h2>
+              <p class="panel-caption">Tap a card onto the MFRC522 pad or trigger cut-off evaluation.</p>
+            </div>
+          </div>
+
+          <!-- Draggable Gesture Card + Dropzone Reader -->
+          <div class="gesture-reader-stage">
+            <div class="draggable-card-slot">
+              <div
+                id="virtual-rfid-card"
+                class="virtual-rfid-card"
+                role="button"
+                tabindex="0"
+                title="Drag this card onto the Reader Pad to scan"
+              >
+                <div class="card-top-line">
+                  <span class="card-chip" aria-hidden="true"></span>
+                  <span class="card-role-badge" id="card-preview-role">STUDENT</span>
+                </div>
+                <div class="card-identity">
+                  <strong id="card-preview-name">Aarav Kulkarni</strong>
+                  <span class="mono" id="card-preview-tag">STU-1001</span>
+                </div>
+                <div class="card-drag-cue">Drag to Reader →</div>
+              </div>
+            </div>
+
+            <div id="rfid-reader-pad" class="rfid-reader-pad" title="Drop card here or hold for 0.4s to scan">
+              <div class="reader-pulse-ring"></div>
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                <circle cx="12" cy="19" r="1"></circle>
+              </svg>
+              <strong id="reader-pad-title">MFRC522 Reader Pad</strong>
+              <span id="reader-pad-sub">Drop card or click Scan</span>
+            </div>
+          </div>
+
+          <form id="scan-form" class="scan-form">
+            <label for="quick-select-person">Select Student or Staff</label>
+            <select id="quick-select-person" class="gloss-input"></select>
+
+            <label for="rfid-tag-input">Or Enter RFID Tag UID</label>
+            <div class="scan-input-row">
+              <input
+                type="text"
+                id="rfid-tag-input"
+                class="gloss-input mono"
+                placeholder="e.g. STU-1001 or STF-2001"
+                required
+              />
+              <button type="submit" class="gloss-btn btn-primary" id="scan-card-btn">Scan Card</button>
+            </div>
+          </form>
+
+          <div class="cutoff-sim-divider"></div>
+
+          <div class="timeout-sim-box">
+            <div>
+              <strong>Cut-Off Deadline Demonstration</strong>
+              <p>Marks all pending students Absent and dispatches parent SMS &amp; staff reminders immediately.</p>
+            </div>
+            <button type="button" class="gloss-btn btn-crimson full-width" id="simulate-cutoff-btn">
+              Simulate Cut-Off Timeout
+            </button>
+          </div>
+        </section>
+
+        <!-- Sent Messages & Alert Log Feed -->
+        <section class="glass-panel alerts-panel">
+          <div class="panel-header compact">
+            <div>
+              <h2>Sent Messages &amp; Alert Log</h2>
+              <p class="panel-caption">Chronological SMS &amp; staff reminder dispatch feed.</p>
+            </div>
+            <div class="alert-filter-pills">
+              <button type="button" class="mini-pill active" data-alert-filter="ALL">All</button>
+              <button type="button" class="mini-pill" data-alert-filter="PARENT">Parents</button>
+              <button type="button" class="mini-pill" data-alert-filter="STAFF">Staff</button>
+            </div>
+          </div>
+
+          <div id="alerts-feed" class="alerts-feed">
+            <div class="empty-feed">No alerts dispatched yet today. Scan cards or simulate a cut-off timeout.</div>
+          </div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Add Record Modal -->
+  <div id="add-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="add-modal-title">
+    <div class="glass-panel modal-card">
+      <div class="modal-header">
+        <h3 id="add-modal-title">Add Student Record</h3>
+        <button type="button" class="icon-close-btn" id="close-add-modal" aria-label="Close modal">×</button>
+      </div>
+      <form id="add-record-form" class="modal-form">
+        <input type="hidden" id="add-role-type" value="STUDENT" />
+        <label for="add-rfid-tag">RFID Tag Number</label>
+        <input type="text" id="add-rfid-tag" class="gloss-input mono" placeholder="e.g. STU-1031" required />
+
+        <label for="add-person-name" id="add-name-label">Student Name</label>
+        <input type="text" id="add-person-name" class="gloss-input" placeholder="Full name" required />
+
+        <div id="add-class-group" class="hidden">
+          <label for="add-assigned-class">Assigned Class / Subject</label>
+          <input type="text" id="add-assigned-class" class="gloss-input" placeholder="e.g. EC706 — Embedded Linux" />
+        </div>
+
+        <label for="add-phone" id="add-phone-label">Parent Phone Number</label>
+        <input type="text" id="add-phone" class="gloss-input" placeholder="+91 98201 11031" required />
+
+        <div class="modal-actions">
+          <button type="button" class="gloss-btn btn-secondary" id="cancel-add-modal">Cancel</button>
+          <button type="submit" class="gloss-btn btn-primary">Save to Database</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Hardware Integration Modal -->
+  <div id="hardware-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="hardware-modal-title">
+    <div class="glass-panel modal-card modal-wide">
+      <div class="modal-header">
+        <h3 id="hardware-modal-title">Physical RFID Reader Integration (ESP32 / NodeMCU / Pico)</h3>
+        <button type="button" class="icon-close-btn" id="close-hardware-modal" aria-label="Close modal">×</button>
+      </div>
+      <div class="hardware-doc-body">
+        <p>Connect an MFRC522 reader module to your microcontroller and POST scanned card UIDs directly to the backend REST endpoint without modifying application logic:</p>
+        <div class="endpoint-box mono">
+          <span>POST</span>
+          <code id="hardware-endpoint-url">http://localhost:5000/api/rfid/scan</code>
+        </div>
+        <pre class="code-block"><code>// Example JSON payload sent by ESP32 / NodeMCU / Raspberry Pi Pico W
+{
+  "rfid_tag": "STU-1001",
+  "reader_id": "MAIN_GATE_MFRC522"
+}</code></pre>
+        <pre class="code-block"><code>// Minimal ESP32 HTTPClient Snippet
+HTTPClient http;
+http.begin("http://&lt;SERVER_IP&gt;:5000/api/rfid/scan");
+http.addHeader("Content-Type", "application/json");
+String body = "{\"rfid_tag\":\"" + uidString + "\",\"reader_id\":\"ECE_GATE_1\"}";
+int statusCode = http.POST(body);</code></pre>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
